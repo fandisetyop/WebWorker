@@ -1,0 +1,22 @@
+{
+  "urls": [
+    "https://demoqa.com/automation-practice-form"
+  ],
+  "xpaths": {
+    "firstName": "//*[@id=\"firstName\"]",
+    "lastName": "//*[@id=\"lastName\"]",
+    "email": "//*[@id=\"userEmail\"]",
+    "mobile": "//*[@id=\"userNumber\"]",
+    "subjects": "//*[@id=\"subjectsInput\"]",
+    "hobbies_sports": "//*[@id=\"hobbies-checkbox-1\"]",
+    "hobbies_reading": "//*[@id=\"hobbies-checkbox-2\"]",
+    "hobbies_music": "//*[@id=\"hobbies-checkbox-3\"]",
+    "gender_male": "//*[@id=\"gender-radio-1\"]",
+    "gender_female": "//*[@id=\"gender-radio-2\"]",
+    "gender_other": "//*[@id=\"gender-radio-3\"]"
+  },
+  "meta": {
+    "note": ""
+  },
+  "port": 5002
+}

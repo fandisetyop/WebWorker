@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebWorker Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    /* Floating dashboard card */
+    #floating-dashboard {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      width: 260px;
+      z-index: 1050;
+      border-radius: .75rem;
+      box-shadow: 0 6px 20px rgba(0,0,0,.15);
+    }
+    .app-body {
+      padding-top: 70px; /* space for navbar */
+      padding-bottom: 120px; /* space for floating card */
+    }
+    /* small responsive tweaks */
+    @media (max-width: 576px) {
+      #floating-dashboard { right: 12px; left: 12px; width: auto; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Navbar -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-primary fixed-top">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="#">WebWorker</a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse" id="mainNav">
+        <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+          <li class="nav-item"><a class="nav-link active" href="#dashboard">Dashboard</a></li>
+          <li class="nav-item"><a class="nav-link" href="#form-area">Form</a></li>
+        </ul>
+        <span class="navbar-text text-light">
+          Target: <strong id="target-url">{{ target_url or '—' }}</strong>
+        </span>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container app-body">
+    <div class="row g-4">
+      <!-- Main content / form area -->
+      <div class="col-12 col-lg-8" id="form-area">
+        <div class="card">
+          <div class="card-header">
+            Form Input
+          </div>
+          <div class="card-body">
+            <form id="fill-form">
+              <div class="row g-2">
+                <div class="col-md-6">
+                  <label class="form-label">First Name</label>
+                  <input id="firstName" class="form-control" />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Last Name</label>
+                  <input id="lastName" class="form-control" />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Email</label>
+                  <input id="email" class="form-control" type="email" />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">Mobile</label>
+                  <input id="mobile" class="form-control" />
+                </div>
+
+                <div class="col-12">
+                  <label class="form-label">Subjects (comma separated)</label>
+                  <input id="subjects" class="form-control" placeholder="Maths, Physics" />
+                </div>
+
+                <div class="col-12">
+                  <label class="form-label d-block">Hobbies</label>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" id="hobbies_sports" />
+                    <label class="form-check-label" for="hobbies_sports">Sports</label>
+                  </div>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" id="hobbies_reading" />
+                    <label class="form-check-label" for="hobbies_reading">Reading</label>
+                  </div>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" id="hobbies_music" />
+                    <label class="form-check-label" for="hobbies_music">Music</label>
+                  </div>
+                </div>
+
+                <div class="col-12 mt-2">
+                  <label class="form-label d-block">Gender</label>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="gender" id="gender_male" />
+                    <label class="form-check-label" for="gender_male">Male</label>
+                  </div>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="gender" id="gender_female" />
+                    <label class="form-check-label" for="gender_female">Female</label>
+                  </div>
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="gender" id="gender_other" />
+                    <label class="form-check-label" for="gender_other">Other</label>
+                  </div>
+                </div>
+
+                <div class="col-12 mt-3">
+                  <button type="button" id="fillBtn" class="btn btn-success me-2">Fill Form</button>
+                  <button type="button" id="startFillBtn" class="btn btn-primary">Start & Fill</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right column: logs / status -->
+      <div class="col-12 col-lg-4">
+        <div class="card">
+          <div class="card-header">Status & Logs</div>
+          <div class="card-body">
+            <div id="statusAlert" class="alert alert-secondary" role="alert">Checking status...</div>
+            <pre id="logArea" style="height:240px;overflow:auto;background:#f8f9fa;padding:12px;border-radius:6px;"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating dashboard card with only Start / Stop / Refresh / Close -->
+  <div id="floating-dashboard" class="card bg-white">
+    <div class="card-body">
+      <h6 class="card-title mb-3">WebWorker</h6>
+      <div class="d-grid gap-2 mb-2">
+        <button id="startBtn" class="btn btn-sm btn-success">Start</button>
+        <button id="stopBtn" class="btn btn-sm btn-danger">Stop</button>
+        <button id="refreshBtn" class="btn btn-sm btn-secondary">Refresh</button>
+        <button id="closeBtn" class="btn btn-sm btn-outline-dark">Close App</button>
+      </div>
+      <div>
+        <small class="text-muted">Status: <span id="miniStatus">—</span></small><br/>
+        <small class="text-muted">URL: <span id="miniUrl">—</span></small>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const statusAlert = document.getElementById('statusAlert');
+    const logArea = document.getElementById('logArea');
+    const miniStatus = document.getElementById('miniStatus');
+    const miniUrl = document.getElementById('miniUrl');
+
+    function log(msg) {
+      const t = new Date().toLocaleTimeString();
+      logArea.textContent = `[${t}] ${msg}\n` + logArea.textContent;
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/status');
+        const j = await res.json();
+        const running = j.running;
+        const url = j.url || '—';
+        statusAlert.className = 'alert ' + (running ? 'alert-success' : 'alert-secondary');
+        statusAlert.textContent = running ? `Running — ${url}` : 'Not running';
+        miniStatus.textContent = running ? 'Running' : 'Stopped';
+        miniUrl.textContent = url;
+        log(`Status refreshed: running=${running} url=${url}`);
+      } catch (e) {
+        statusAlert.className = 'alert alert-danger';
+        statusAlert.textContent = 'Error fetching status';
+        miniStatus.textContent = 'Error';
+        log('Error refreshing status: ' + e);
+      }
+    }
+
+    async function startWorker() {
+      try {
+        const r = await fetch('/start', { method: 'POST' });
+        const j = await r.json();
+        log('Start requested: ' + JSON.stringify(j));
+        setTimeout(refreshStatus, 1000);
+      } catch (e) {
+        log('Start failed: ' + e);
+      }
+    }
+
+    async function stopWorker() {
+      try {
+        const r = await fetch('/stop', { method: 'POST' });
+        const j = await r.json();
+        log('Stop requested: ' + JSON.stringify(j));
+        setTimeout(refreshStatus, 500);
+      } catch (e) {
+        log('Stop failed: ' + e);
+      }
+    }
+
+    async function shutdownApp() {
+      if (!confirm('Are you sure you want to close the application?')) return;
+      try {
+        const r = await fetch('/shutdown', { method: 'POST' });
+        const j = await r.json();
+        log('Shutdown response: ' + JSON.stringify(j));
+      } catch (e) {
+        log('Shutdown failed: ' + e);
+      }
+    }
+
+    // Fill form handlers (existing)
+    function collectFormData() {
+      return {
+        firstName: document.getElementById('firstName').value,
+        lastName: document.getElementById('lastName').value,
+        email: document.getElementById('email').value,
+        mobile: document.getElementById('mobile').value,
+        subjects: document.getElementById('subjects').value,
+        hobbies_sports: document.getElementById('hobbies_sports').checked ? 'on' : '',
+        hobbies_reading: document.getElementById('hobbies_reading').checked ? 'on' : '',
+        hobbies_music: document.getElementById('hobbies_music').checked ? 'on' : '',
+        gender_male: document.getElementById('gender_male').checked ? 'on' : '',
+        gender_female: document.getElementById('gender_female').checked ? 'on' : '',
+        gender_other: document.getElementById('gender_other').checked ? 'on' : ''
+      };
+    }
+
+    async function fillForm(data) {
+      try {
+        const r = await fetch('/fill', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(data)
+        });
+        const j = await r.json();
+        log('Fill response: ' + JSON.stringify(j));
+        refreshStatus();
+      } catch (e) {
+        log('Fill failed: ' + e);
+      }
+    }
+
+    document.getElementById('startBtn').addEventListener('click', startWorker);
+    document.getElementById('stopBtn').addEventListener('click', stopWorker);
+    document.getElementById('refreshBtn').addEventListener('click', refreshStatus);
+    document.getElementById('closeBtn').addEventListener('click', shutdownApp);
+
+    document.getElementById('fillBtn').addEventListener('click', () => {
+      const data = collectFormData();
+      fillForm(data);
+    });
+    document.getElementById('startFillBtn').addEventListener('click', async () => {
+      await startWorker();
+      setTimeout(() => {
+        fillForm(collectFormData());
+      }, 1200);
+    });
+
+    // initial refresh and periodic refresh
+    refreshStatus();
+    setInterval(refreshStatus, 5000);
+  </script>
+</body>
+</html>

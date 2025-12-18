@@ -5,24 +5,82 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebWorker Dashboard</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.datatables.net/1.11.5/css/dataTables.bootstrap5.min.css" rel="stylesheet">
   <style>
-    /* Floating dashboard card */
-    #floating-dashboard {
-      position: fixed;
-      right: 24px;
-      bottom: 24px;
-      width: 260px;
-      z-index: 1050;
-      border-radius: .75rem;
-      box-shadow: 0 6px 20px rgba(0,0,0,.15);
-    }
     .app-body {
       padding-top: 70px; /* space for navbar */
-      padding-bottom: 120px; /* space for floating card */
+      padding-bottom: 40px; /* space for fixed footer statusbar */
+    }
+    /* Footer with status and logs - Status bar style */
+    footer.status-footer {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background-color: #f0f0f0;
+      border-top: 1px solid #d0d0d0;
+      padding: 8px 15px;
+      z-index: 1000;
+      height: auto;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.85rem;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.8);
+    }
+    #statusAlert {
+      margin: 0;
+      padding: 4px 10px;
+      border-radius: 3px;
+      flex: 0 1 auto;
+    }
+    #logArea {
+      display: none;
+    }
+    .status-bar-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+      border-right: 1px solid #d0d0d0;
+    }
+    .status-bar-item:last-child {
+      border-right: none;
+    }
+    .control-buttons {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      margin-left: auto;
+    }
+    .control-buttons button {
+      padding: 3px 10px !important;
+      font-size: 0.75rem !important;
+      min-width: 55px;
     }
     /* small responsive tweaks */
     @media (max-width: 576px) {
-      #floating-dashboard { right: 12px; left: 12px; width: auto; }
+      footer.status-footer {
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 6px 10px;
+      }
+      .control-buttons {
+        flex: 1 1 100%;
+      }
+    }
+    /* Dashboard styling */
+    #dashboard {
+      margin-bottom: 20px;
+    }
+    #productsTableContainer {
+      overflow-x: auto;
+    }
+    #productsTableContainer table {
+      margin-bottom: 0;
+    }
+    #productsTable tbody tr.selected {
+      background-color: #cfe2ff; /* Bootstrap info light */
     }
   </style>
 </head>
@@ -39,18 +97,55 @@
         <ul class="navbar-nav me-auto mb-2 mb-lg-0">
           <li class="nav-item"><a class="nav-link active" href="#dashboard">Dashboard</a></li>
           <li class="nav-item"><a class="nav-link" href="#form-area">Form</a></li>
+          <li class="nav-item"><a class="nav-link" href="#sendkey-area">Send Key</a></li>
         </ul>
-        <span class="navbar-text text-light">
-          Target: <strong id="target-url">{{ target_url or '—' }}</strong>
-        </span>
       </div>
     </div>
   </nav>
 
   <div class="container app-body">
     <div class="row g-4">
+      <!-- Dashboard Section with Products Table -->
+      <div class="col-12" id="dashboard">
+        <div class="card">
+          <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Products Dashboard</span>
+            <button id="refreshProductsBtn" class="btn btn-sm btn-outline-primary">🔄 Refresh</button>
+          </div>
+          <div class="card-body">
+            <div id="loadingSpinner" class="text-center">
+              <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+              </div>
+              <p class="mt-2">Loading products...</p>
+            </div>
+            <div id="productsTableContainer" style="display: none;">
+              <table id="productsTable" class="table table-striped table-hover table-sm">
+                <thead class="table-dark">
+                  <tr>
+                    <th><input type="checkbox" id="selectAllProducts"></th>
+                    <th>ID</th>
+                    <th>Title</th>
+                    <th>Price</th>
+                    <th>Category</th>
+                    <th>Stock</th>
+                    <th>Rating</th>
+                  </tr>
+                </thead>
+                <tbody id="productsTableBody">
+                </tbody>
+              </table>
+            </div>
+            <div class="d-flex justify-content-end mt-3">
+              <button id="proceedBtn" class="btn btn-primary" disabled>Proceed (<span id="selectedCount">0</span>)</button>
+            </div>
+            <div id="errorMessage" class="alert alert-danger" style="display: none;"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- Main content / form area -->
-      <div class="col-12 col-lg-8" id="form-area">
+      <div class="col-12 col-lg-6" id="form-area">
         <div class="card">
           <div class="card-header">
             Form Input
@@ -122,47 +217,341 @@
         </div>
       </div>
 
-      <!-- Right column: logs / status -->
-      <div class="col-12 col-lg-4">
+      <!-- Sendkey Form Section -->
+      <div class="col-12 col-lg-6" id="sendkey-area">
         <div class="card">
-          <div class="card-header">Status & Logs</div>
+          <div class="card-header">
+            Send Key to Notepad
+          </div>
           <div class="card-body">
-            <div id="statusAlert" class="alert alert-secondary" role="alert">Checking status...</div>
-            <pre id="logArea" style="height:240px;overflow:auto;background:#f8f9fa;padding:12px;border-radius:6px;"></pre>
+            <form id="sendkey-form">
+              <div class="row g-2">
+                <div class="col-12">
+                  <label class="form-label">Text to Send</label>
+                  <textarea id="sendkey-text" class="form-control" rows="4" placeholder="Enter the text to send to Notepad..."></textarea>
+                </div>
+
+                <div class="col-md-6">
+                  <label class="form-label">Delay Before Send (seconds)</label>
+                  <input id="sendkey-delay" class="form-control" type="number" step="0.01" value="0.05" min="0" />
+                  <small class="text-muted">Wait time before sending (give time to focus Notepad)</small>
+                </div>
+
+                <div class="col-md-6">
+                  <label class="form-label">Interval Between Keys (seconds)</label>
+                  <input id="sendkey-interval" class="form-control" type="number" step="0.01" value="0.02" min="0" />
+                  <small class="text-muted">Delay between each character</small>
+                </div>
+
+                <div class="col-12 mt-3">
+                  <button type="button" id="sendkeyBtn" class="btn btn-primary me-2">Send to Notepad</button>
+                  <button type="button" id="sendkeyClearBtn" class="btn btn-secondary">Clear</button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Floating dashboard card with only Start / Stop / Refresh / Close -->
-  <div id="floating-dashboard" class="card bg-white">
-    <div class="card-body">
-      <h6 class="card-title mb-3">WebWorker</h6>
-      <div class="d-grid gap-2 mb-2">
-        <button id="startBtn" class="btn btn-sm btn-success">Start</button>
-        <button id="stopBtn" class="btn btn-sm btn-danger">Stop</button>
-        <button id="refreshBtn" class="btn btn-sm btn-secondary">Refresh</button>
-        <button id="closeBtn" class="btn btn-sm btn-outline-dark">Close App</button>
-      </div>
-      <div>
-        <small class="text-muted">Status: <span id="miniStatus">—</span></small><br/>
-        <small class="text-muted">URL: <span id="miniUrl">—</span></small>
+  <!-- Footer with Status Bar (Windows-style) -->
+  <footer class="status-footer">
+    <div id="statusAlert" class="alert alert-secondary" role="alert">Checking status...</div>
+    <div class="status-bar-item">
+      <span class="text-muted">Status:</span>
+      <span id="footerStatus">—</span>
+    </div>
+    <div class="status-bar-item">
+      <span class="text-muted">URL:</span>
+      <span id="footerUrl">—</span>
+    </div>
+    <div class="control-buttons">
+      <button id="startBtn" class="btn btn-sm btn-success">Start</button>
+      <button id="stopBtn" class="btn btn-sm btn-danger">Stop</button>
+      <button id="refreshBtn" class="btn btn-sm btn-secondary">Refresh</button>
+      <button id="closeBtn" class="btn btn-sm btn-outline-dark">Close</button>
+    </div>
+    <pre id="logArea" style="display: none;"></pre>
+  </footer>
+
+  <!-- Proceed Modal -->
+  <div class="modal fade" id="proceedModal" tabindex="-1" aria-labelledby="proceedModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="proceedModalLabel">Selected Products</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="singleProductForm" style="display: none;">
+            <h6>Edit Product Details</h6>
+            <form id="editProductForm">
+              <div class="mb-3">
+                <label for="editProductId" class="form-label">ID</label>
+                <input type="text" class="form-control" id="editProductId" readonly>
+              </div>
+              <div class="mb-3">
+                <label for="editProductTitle" class="form-label">Title</label>
+                <input type="text" class="form-control" id="editProductTitle">
+              </div>
+              <div class="mb-3">
+                <label for="editProductPrice" class="form-label">Price</label>
+                <input type="number" step="0.01" class="form-control" id="editProductPrice">
+              </div>
+              <div class="mb-3">
+                <label for="editProductCategory" class="form-label">Category</label>
+                <input type="text" class="form-control" id="editProductCategory">
+              </div>
+              <div class="mb-3">
+                <label for="editProductStock" class="form-label">Stock</label>
+                <input type="number" class="form-control" id="editProductStock">
+              </div>
+              <div class="mb-3">
+                <label for="editProductRating" class="form-label">Rating</label>
+                <input type="number" step="0.1" class="form-control" id="editProductRating">
+              </div>
+              <button type="submit" class="btn btn-success">Save Changes & Automate</button>
+            </form>
+          </div>
+          <div id="multiProductTable" style="display: none;">
+            <h6>Selected Products List</h6>
+            <table class="table table-striped table-hover table-sm">
+              <thead class="table-dark">
+                <tr>
+                  <th>ID</th>
+                  <th>Title</th>
+                  <th>Price</th>
+                  <th>Category</th>
+                  <th>Stock</th>
+                  <th>Rating</th>
+                </tr>
+              </thead>
+              <tbody id="multiProductsTableBody">
+              </tbody>
+            </table>
+            <button id="startMultiAutomationBtn" class="btn btn-success mt-3">Start Automation for All</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script src="https://cdn.datatables.net/1.11.5/js/jquery.dataTables.min.js"></script>
+  <script src="https://cdn.datatables.net/1.11.5/js/dataTables.bootstrap5.min.js"></script>
   <script>
     const statusAlert = document.getElementById('statusAlert');
     const logArea = document.getElementById('logArea');
-    const miniStatus = document.getElementById('miniStatus');
-    const miniUrl = document.getElementById('miniUrl');
+    const footerStatus = document.getElementById('footerStatus');
+    const footerUrl = document.getElementById('footerUrl');
+
+    // DataTables instance
+    let productsDataTable;
+    let allProductsData = []; // Store all fetched products
 
     function log(msg) {
       const t = new Date().toLocaleTimeString();
       logArea.textContent = `[${t}] ${msg}\n` + logArea.textContent;
     }
+
+    // Load and display products
+    async function loadProducts() {
+      const loadingSpinner = document.getElementById('loadingSpinner');
+      const productsTableContainer = document.getElementById('productsTableContainer');
+      const productsTableBody = document.getElementById('productsTableBody');
+      const errorMessage = document.getElementById('errorMessage');
+      const selectAllProducts = document.getElementById('selectAllProducts');
+      const proceedBtn = document.getElementById('proceedBtn');
+      const selectedCountSpan = document.getElementById('selectedCount');
+
+      try {
+        // Show loading state
+        loadingSpinner.style.display = 'block';
+        productsTableContainer.style.display = 'none';
+        errorMessage.style.display = 'none';
+        proceedBtn.disabled = true;
+        selectedCountSpan.textContent = '0';
+        selectAllProducts.checked = false;
+
+        log('Fetching products from API...');
+        const response = await fetch('https://dummyjson.com/products');
+        
+        if (!response.ok) {
+          throw new Error(`API Error: ${response.status}`);
+        }
+
+        const data = await response.json();
+        allProductsData = data.products || []; // Store all products
+
+        log(`✓ Loaded ${allProductsData.length} products`);
+
+        // Destroy existing DataTable if it exists
+        if ($.fn.DataTable.isDataTable('#productsTable')) {
+          productsDataTable.destroy();
+        }
+
+        // Populate table body with checkboxes
+        productsTableBody.innerHTML = '';
+        allProductsData.forEach(product => {
+          const row = document.createElement('tr');
+          row.setAttribute('data-product-id', product.id);
+          row.innerHTML = `
+            <td><input type="checkbox" class="row-select-checkbox"></td>
+            <td>${product.id}</td>
+            <td>${product.title}</td>
+            <td>$${product.price.toFixed(2)}</td>
+            <td>${product.category}</td>
+            <td>${product.stock}</td>
+            <td>⭐ ${product.rating.toFixed(1)}</td>
+          `;
+          productsTableBody.appendChild(row);
+        });
+
+        // Initialize DataTable
+        productsDataTable = $('#productsTable').DataTable({
+          "paging": true,
+          "searching": true,
+          "ordering": true,
+          "info": true,
+          "responsive": true,
+          "columnDefs": [{
+            "orderable": false,
+            "targets": [0] // Disable ordering for the checkbox column
+          }]
+        });
+
+        // Event listener for individual row checkboxes
+        $('#productsTableBody').on('change', '.row-select-checkbox', updateSelectedCount);
+
+        // Event listener for select all checkbox
+        $('#selectAllProducts').on('change', function() {
+          $('.row-select-checkbox', productsDataTable.rows().nodes()).prop('checked', this.checked);
+          updateSelectedCount();
+        });
+
+        // Show table
+        loadingSpinner.style.display = 'none';
+        productsTableContainer.style.display = 'block';
+        errorMessage.style.display = 'none';
+
+      } catch (e) {
+        log('✗ Error loading products: ' + e.message);
+        loadingSpinner.style.display = 'none';
+        productsTableContainer.style.display = 'none';
+        errorMessage.style.display = 'block';
+        errorMessage.textContent = 'Error loading products: ' + e.message;
+      }
+    }
+
+    function updateSelectedCount() {
+      const selectedCheckboxes = $('.row-select-checkbox:checked', productsDataTable.rows().nodes());
+      const selectedCount = selectedCheckboxes.length;
+      document.getElementById('selectedCount').textContent = selectedCount;
+      document.getElementById('proceedBtn').disabled = selectedCount === 0;
+
+      // Update row styling
+      $('#productsTable tbody tr').removeClass('selected');
+      selectedCheckboxes.each(function() {
+        $(this).closest('tr').addClass('selected');
+      });
+    }
+
+    // Proceed button click handler
+    document.getElementById('proceedBtn').addEventListener('click', () => {
+      const selectedProductIds = [];
+      $('.row-select-checkbox:checked', productsDataTable.rows().nodes()).each(function() {
+        selectedProductIds.push($(this).closest('tr').data('product-id'));
+      });
+
+      const selectedProducts = allProductsData.filter(p => selectedProductIds.includes(p.id));
+      const proceedModal = new bootstrap.Modal(document.getElementById('proceedModal'));
+      const singleProductForm = document.getElementById('singleProductForm');
+      const multiProductTable = document.getElementById('multiProductTable');
+      const multiProductsTableBody = document.getElementById('multiProductsTableBody');
+
+      if (selectedProducts.length === 1) {
+        // Single product: show form
+        singleProductForm.style.display = 'block';
+        multiProductTable.style.display = 'none';
+        const product = selectedProducts[0];
+        document.getElementById('editProductId').value = product.id;
+        document.getElementById('editProductTitle').value = product.title;
+        document.getElementById('editProductPrice').value = product.price;
+        document.getElementById('editProductCategory').value = product.category;
+        document.getElementById('editProductStock').value = product.stock;
+        document.getElementById('editProductRating').value = product.rating;
+      } else if (selectedProducts.length > 1) {
+        // Multiple products: show table
+        singleProductForm.style.display = 'none';
+        multiProductTable.style.display = 'block';
+        multiProductsTableBody.innerHTML = '';
+        selectedProducts.forEach(product => {
+          const row = document.createElement('tr');
+          row.setAttribute('data-product-id', product.id);
+          row.innerHTML = `
+            <td>${product.id}</td>
+            <td><input type="text" class="form-control form-control-sm product-title" value="${product.title}"></td>
+            <td><input type="number" step="0.01" class="form-control form-control-sm product-price" value="${product.price.toFixed(2)}"></td>
+            <td><input type="text" class="form-control form-control-sm product-category" value="${product.category}"></td>
+            <td><input type="number" class="form-control form-control-sm product-stock" value="${product.stock}"></td>
+            <td><input type="number" step="0.1" class="form-control form-control-sm product-rating" value="${product.rating.toFixed(1)}"></td>
+          `;
+          multiProductsTableBody.appendChild(row);
+        });
+
+        // Add click event to rows in multi-product table to fill the form (concept)
+        // Removed click event as data is now editable directly in the table
+      }
+      proceedModal.show();
+    });
+
+    // Handle form submission for single product edit
+    document.getElementById('editProductForm').addEventListener('submit', function(event) {
+      event.preventDefault();
+      const productId = document.getElementById('editProductId').value;
+      const updatedProduct = {
+        id: productId,
+        title: document.getElementById('editProductTitle').value,
+        price: parseFloat(document.getElementById('editProductPrice').value),
+        category: document.getElementById('editProductCategory').value,
+        stock: parseInt(document.getElementById('editProductStock').value),
+        rating: parseFloat(document.getElementById('editProductRating').value)
+      };
+      log(`Automating single product: ${updatedProduct.title}`);
+      alert(`Simulating automation for single product: ${updatedProduct.title}`);
+      // Here you would trigger your automation logic with updatedProduct
+      // For now, just close the modal
+      bootstrap.Modal.getInstance(document.getElementById('proceedModal')).hide();
+    });
+
+    // Handle automation for multiple products
+    document.getElementById('startMultiAutomationBtn').addEventListener('click', () => {
+      const productsToAutomate = [];
+      $('#multiProductsTableBody tr').each(function() {
+        const row = $(this);
+        const productId = row.data('product-id');
+        const updatedProduct = {
+          id: productId,
+          title: row.find('.product-title').val(),
+          price: parseFloat(row.find('.product-price').val()),
+          category: row.find('.product-category').val(),
+          stock: parseInt(row.find('.product-stock').val()),
+          rating: parseFloat(row.find('.product-rating').val())
+        };
+        productsToAutomate.push(updatedProduct);
+      });
+      log(`Automating ${productsToAutomate.length} products...`);
+      alert(`Simulating automation for ${productsToAutomate.length} products. Check console for data.`);
+      console.log("Products to automate:", productsToAutomate);
+      // Here you would trigger your automation logic for all productsToAutomate
+      // For now, just close the modal
+      bootstrap.Modal.getInstance(document.getElementById('proceedModal')).hide();
+    });
+
+    // Refresh products button
+    document.getElementById('refreshProductsBtn').addEventListener('click', loadProducts);
 
     async function refreshStatus() {
       try {
@@ -170,15 +559,15 @@
         const j = await res.json();
         const running = j.running;
         const url = j.url || '—';
-        statusAlert.className = 'alert ' + (running ? 'alert-success' : 'alert-secondary');
+        statusAlert.className = 'alert alert-sm ' + (running ? 'alert-success' : 'alert-secondary');
         statusAlert.textContent = running ? `Running — ${url}` : 'Not running';
-        miniStatus.textContent = running ? 'Running' : 'Stopped';
-        miniUrl.textContent = url;
+        footerStatus.textContent = running ? '✓ Running' : '⊗ Stopped';
+        footerUrl.textContent = url;
         log(`Status refreshed: running=${running} url=${url}`);
       } catch (e) {
-        statusAlert.className = 'alert alert-danger';
+        statusAlert.className = 'alert alert-sm alert-danger';
         statusAlert.textContent = 'Error fetching status';
-        miniStatus.textContent = 'Error';
+        footerStatus.textContent = '⚠ Error';
         log('Error refreshing status: ' + e);
       }
     }
@@ -264,7 +653,53 @@
       }, 1200);
     });
 
-    // initial refresh and periodic refresh
+    // Sendkey handlers
+    async function sendKeyToNotepad(text, delay, interval) {
+      try {
+        log(`Sending ${text.length} characters to Notepad...`);
+        const r = await fetch('/sendkey', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            text: text,
+            delay: parseFloat(delay),
+            interval: parseFloat(interval)
+          })
+        });
+        const j = await r.json();
+        if (r.ok) {
+          log('✓ Send key success: ' + j.message);
+        } else {
+          log('✗ Send key failed: ' + j.message);
+        }
+      } catch (e) {
+        log('Send key error: ' + e);
+      }
+    }
+
+    document.getElementById('sendkeyBtn').addEventListener('click', () => {
+      const text = document.getElementById('sendkey-text').value;
+      const delay = document.getElementById('sendkey-delay').value;
+      const interval = document.getElementById('sendkey-interval').value;
+      
+      if (!text.trim()) {
+        alert('Please enter text to send');
+        return;
+      }
+      
+      log('Focus on Notepad and prepare to receive text...');
+      sendKeyToNotepad(text, delay, interval);
+    });
+
+    document.getElementById('sendkeyClearBtn').addEventListener('click', () => {
+      document.getElementById('sendkey-text').value = '';
+      document.getElementById('sendkey-delay').value = '0.05';
+      document.getElementById('sendkey-interval').value = '0.02';
+      log('Sendkey form cleared');
+    });
+
+    // Initial status and periodic refresh
+    loadProducts();
     refreshStatus();
     setInterval(refreshStatus, 5000);
   </script>

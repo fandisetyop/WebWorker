@@ -6,11 +6,19 @@ import sys
 import time
 import webbrowser
 import shutil
+import pyautogui
 from flask import Flask, render_template, jsonify, request
 from selenium import webdriver
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.firefox.options import Options
-from selenium.webdriver.firefox.firefox_profile import FirefoxProfile
+# FirefoxProfile location changed across Selenium versions; try fallbacks
+try:
+    from selenium.webdriver.firefox.firefox_profile import FirefoxProfile
+except Exception:
+    try:
+        from selenium.webdriver import FirefoxProfile
+    except Exception:
+        FirefoxProfile = None
 from PyQt5 import QtWidgets, QtCore
 import uuid
 
@@ -222,7 +230,39 @@ def create_flask_app():
         except Exception as e:
             return jsonify({"status": "error", "message": str(e)}), 500
 
+    @app.route("/sendkey", methods=["POST"])
+    def sendkey_route():
+        """Send keys to the active window (e.g., Notepad).
+        
+        Expects JSON body with:
+        - "text": the text to send
+        - "delay": optional delay between keystrokes (default: 0.05)
+        - "interval": optional interval between each character (default: 0.02)
+        """
+        data = {}
+        try:
+            data = request.get_json() or {}
+        except Exception:
+            pass
+
+        text = data.get("text", "")
+        delay = float(data.get("delay", 0.05))
+        interval = float(data.get("interval", 0.02))
+
+        if not text:
+            return jsonify({"status": "error", "message": "text field is required"}), 400
+
+        try:
+            # Wait a bit before sending (give user time to focus Notepad)
+            time.sleep(delay)
+            # Send each character with interval
+            pyautogui.typewrite(text, interval=interval)
+            return jsonify({"status": "ok", "message": f"Sent {len(text)} characters"})
+        except Exception as e:
+            return jsonify({"status": "error", "message": str(e)}), 500
+
     return app
+
 
 def start_selenium(cfg):
     global _driver
@@ -298,20 +338,44 @@ def stop_selenium():
     return True
 
 class ConfigDialog(QtWidgets.QDialog):
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle("Konfigurasi")
-        self.setFixedSize(400, 120)
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Konfigurasi WebWorker")
+        self.setFixedSize(500, 220)
+        
+        # Prevent minimize button - remove default window flags and add custom ones
+        self.setWindowFlags(QtCore.Qt.Dialog | QtCore.Qt.WindowCloseButtonHint)
+        
         layout = QtWidgets.QVBoxLayout()
+        
+        # User input section
+        input_label = QtWidgets.QLabel("Catatan / Username (opsional):")
         self.user_input = QtWidgets.QLineEdit()
-        self.user_input.setPlaceholderText("Catatan / username (opsional)")
-        save_btn = QtWidgets.QPushButton("Save & Start")
-        save_btn.clicked.connect(self.save_and_close)
+        self.user_input.setPlaceholderText("Masukkan catatan atau username...")
+        
+        layout.addWidget(input_label)
         layout.addWidget(self.user_input)
-        layout.addWidget(save_btn)
+        
+        # Bottom action buttons
+        action_layout = QtWidgets.QHBoxLayout()
+        
+        save_start_btn = QtWidgets.QPushButton("Save & Start Web UI")
+        save_start_btn.clicked.connect(self.save_and_close)
+        save_start_btn.setStyleSheet("background-color: #007bff; color: white;")
+        
+        cancel_btn = QtWidgets.QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        cancel_btn.setStyleSheet("background-color: #e2e6ea; color: #333;")
+        
+        action_layout.addWidget(save_start_btn)
+        action_layout.addWidget(cancel_btn)
+        
+        layout.addLayout(action_layout)
+        
         self.setLayout(layout)
-
+    
     def save_and_close(self):
+        """Save config and start web UI"""
         cfg = load_config()
         cfg["meta"] = {"note": self.user_input.text()}
         with open(CONFIG_PATH, "w") as f:
